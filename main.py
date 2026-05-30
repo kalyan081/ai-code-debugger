@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -42,7 +41,13 @@ from llm_reviewer import review_code
 
 load_dotenv()
 
-JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
+# FIX 7: JWT_SECRET must not have an insecure default
+JWT_SECRET = os.getenv("JWT_SECRET")
+if not JWT_SECRET:
+    raise RuntimeError(
+        "JWT_SECRET is not set. Add it to your .env file."
+    )
+
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "codellama")
@@ -61,7 +66,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=["10/minute"])
 
 app = FastAPI(
     title="AI Code Debugging Assistant",
-    description="Submit Python code for AST analysis and GPT-4o review.",
+    description="Submit Python code for AST analysis and Ollama (local LLM) review.",
     version="1.0.0",
 )
 
@@ -114,6 +119,7 @@ class ReviewComment(BaseModel):
 
 
 class SeverityBreakdown(BaseModel):
+    """Breakdown of findings by severity level."""
     critical: int = 0
     warning: int = 0
     info: int = 0
@@ -128,6 +134,7 @@ class ReviewResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    """Response model for the health check endpoint."""
     status: str = "ok"
     model: str = OLLAMA_MODEL
     timestamp: str = ""
@@ -139,6 +146,7 @@ class TokenRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """Response model for the token endpoint."""
     access_token: str
     token_type: str = "bearer"
     expires_in_minutes: int = JWT_EXPIRE_MINUTES
@@ -156,6 +164,7 @@ async def health_check() -> HealthResponse:
     )
 
 
+# ⚠️  DEV ONLY — remove or protect this endpoint before production deployment
 @app.post("/token", response_model=TokenResponse, tags=["auth"])
 async def create_token(body: TokenRequest) -> TokenResponse:
     """
@@ -174,7 +183,6 @@ async def create_token(body: TokenRequest) -> TokenResponse:
     tags=["review"],
     dependencies=[Depends(_verify_token)],
 )
-@limiter.limit("10/minute")
 async def review_endpoint(
     request: Request,
     body: ReviewRequest,
@@ -227,6 +235,7 @@ async def review_endpoint(
 
 @app.exception_handler(Exception)
 async def _global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all error handler for unhandled exceptions."""
     logger.exception("Unhandled exception.")
     return JSONResponse(
         status_code=500,

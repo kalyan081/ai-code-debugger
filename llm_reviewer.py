@@ -13,20 +13,18 @@ Features:
   • Retry logic via tenacity (max 3 attempts, exponential backoff)
   • Clean JSON array output ready for the FastAPI layer
 
-Requires: openai>=1.0, tenacity, tiktoken, Ollama running locally
+Requires: ollama>=0.2.0, tenacity
 """
 
 from __future__ import annotations
 
-import ast
 import json
 import logging
 import os
 import re
 from typing import Any
 
-import openai
-import tiktoken
+import ollama
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -38,33 +36,16 @@ logger = logging.getLogger(__name__)
 
 # ── configuration ────────────────────────────────────────────────────
 
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-MODEL = os.getenv("OLLAMA_MODEL", "codellama")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "codellama")
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 MAX_CHUNK_TOKENS = int(os.getenv("MAX_CHUNK_TOKENS", "4000"))
-
-_client: openai.OpenAI | None = None
-
-
-def _get_client() -> openai.OpenAI:
-    """Lazy-initialise and return the OpenAI-compatible client pointing to Ollama."""
-    global _client
-    if _client is None:
-        _client = openai.OpenAI(
-            base_url=OLLAMA_BASE_URL,
-            api_key="ollama",  # Ollama doesn't need a real key
-        )
-    return _client
 
 
 # ── token helpers ────────────────────────────────────────────────────
 
-def _count_tokens(text: str, model: str = MODEL) -> int:
-    """Return the approximate token count for *text*."""
-    try:
-        enc = tiktoken.encoding_for_model(model)
-    except KeyError:
-        enc = tiktoken.get_encoding("cl100k_base")
-    return len(enc.encode(text))
+def _count_tokens(text: str) -> int:
+    """Return an approximate token count for *text* using a word-based estimator."""
+    return int(len(text.split()) * 1.3)
 
 
 def _split_at_function_boundaries(source: str) -> list[str]:
@@ -72,8 +53,10 @@ def _split_at_function_boundaries(source: str) -> list[str]:
     Split *source* into chunks of ≤ MAX_CHUNK_TOKENS, splitting only at
     top-level function / class boundaries so context is preserved.
 
-    Falls back to a naive line-based split if the AST cannot be parsed.
+    Falls back to returning the whole source if the AST cannot be parsed.
     """
+    import ast
+
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -146,25 +129,21 @@ def _build_stage1_user(code: str, findings: dict[str, Any]) -> str:
 # ── Ollama call with retry ──────────────────────────────────────────
 
 @retry(
-    retry=retry_if_exception_type(
-        (openai.APITimeoutError, openai.APIConnectionError)
-    ),
+    retry=retry_if_exception_type(Exception),
     wait=wait_exponential(multiplier=1, min=2, max=30),
     stop=stop_after_attempt(3),
     reraise=True,
 )
 def _chat(system: str, user: str) -> str:
-    """Send a chat-completion request to Ollama and return the assistant content."""
-    client = _get_client()
-    response = client.chat.completions.create(
-        model=MODEL,
-        temperature=0.2,
+    """Send a chat request to Ollama and return the assistant content."""
+    response = ollama.chat(
+        model=OLLAMA_MODEL,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
     )
-    content = response.choices[0].message.content
+    content = response["message"]["content"]
     if content is None:
         raise ValueError("Empty response from Ollama.")
     return content.strip()
@@ -253,14 +232,29 @@ def review_code(
         logger.debug("Stage-1 reasoning (chunk %d): %s", idx, reasoning[:200])
 
         # ── Stage 2: Structured JSON output ─────────────────────────
+        # FIX 4: Include original code so the model can produce
+        #        accurate line numbers in the structured output.
         stage2_user = (
-            "Based on your analysis below, produce the structured JSON array.\n\n"
+            "## Original Code\n```python\n"
+            + chunk
+            + "\n```\n\n## Your Analysis\n"
             + reasoning
+            + "\n\nNow produce ONLY the structured JSON array. No prose."
         )
         structured_text = _chat(STAGE2_SYSTEM, stage2_user)
         comments = _extract_json_array(structured_text)
         logger.info("Chunk %d yielded %d comment(s).", idx, len(comments))
         all_comments.extend(comments)
+
+    # FIX 5: Deduplicate comments across chunks
+    seen: set[tuple[int | None, str]] = set()
+    deduped: list[dict[str, Any]] = []
+    for c in all_comments:
+        key = (c.get("line_number"), c.get("issue", "")[:50])
+        if key not in seen:
+            seen.add(key)
+            deduped.append(c)
+    all_comments = deduped
 
     # Rank: Critical → Warning → Info
     severity_order = {"Critical": 0, "Warning": 1, "Info": 2}

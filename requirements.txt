@@ -2,22 +2,21 @@
 # AI Code Debugging Assistant — Python dependencies
 
 # ── Web framework ────────────────────────────────────────────────
-fastapi>=0.109.0,<1.0
-uvicorn[standard]>=0.27.0,<1.0
-pydantic>=2.5.0,<3.0
+fastapi>=0.111.0
+uvicorn>=0.29.0
+pydantic>=2.0.0
 
 # ── Auth & security ─────────────────────────────────────────────
-python-jose[cryptography]>=3.3.0,<4.0
-python-dotenv>=1.0.0,<2.0
+python-jose[cryptography]>=3.3.0
+python-dotenv>=1.0.0
 
 # ── Rate limiting ───────────────────────────────────────────────
-slowapi>=0.1.9,<1.0
+slowapi>=0.1.9
 
-# ── LLM (Ollama via OpenAI-compatible API — free, local) ────────
-openai>=1.12.0,<2.0
-tiktoken>=0.6.0,<1.0
-tenacity>=8.2.0,<10.0
+# ── LLM (Ollama — free, local, no API key) ──────────────────────
+ollama>=0.2.0
+tenacity>=8.2.0
 
 # ── Streamlit frontend ──────────────────────────────────────────
-streamlit>=1.31.0,<2.0
-requests>=2.31.0,<3.0
+streamlit>=1.31.0
+requests>=2.31.0

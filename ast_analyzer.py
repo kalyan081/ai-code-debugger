@@ -10,14 +10,13 @@ Uses Python's built-in `ast` module to parse source code and extract:
   • Mutable default arguments
 
 Returns a structured JSON-serialisable dictionary.
-Only standard-library imports (ast, json, sys, textwrap) are used.
+Only standard-library imports (ast, json, textwrap) are used.
 """
 
 from __future__ import annotations
 
 import ast
 import json
-import sys
 import textwrap
 from typing import Any
 
@@ -51,6 +50,7 @@ class _NameCollector(ast.NodeVisitor):
         self.loaded: set[str] = set()
 
     def visit_Name(self, node: ast.Name) -> None:  # noqa: N802
+        """Record stored and loaded names."""
         if isinstance(node.ctx, ast.Store):
             if node.id not in self.stored:
                 self.stored[node.id] = node.lineno
@@ -103,12 +103,14 @@ class _ReturnChecker(ast.NodeVisitor):
                 self._all_paths_return(h.body) for h in last.handlers
             )
             else_returns = self._all_paths_return(last.orelse) if last.orelse else main_returns
-            finally_returns = self._all_paths_return(last.finalbody) if last.finalbody else False
+            # FIX 1: finalbody can be None — use empty list fallback
+            finally_returns = self._all_paths_return(last.finalbody or [])
             return finally_returns or (main_returns and handler_returns and else_returns)
         return False
 
     # -----------------------------------------------------------------
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:  # noqa: N802
+        """Check a function definition for missing return statements."""
         if not self._seems_void(node.body) and not self._all_paths_return(node.body):
             self.issues.append({
                 "function": node.name,
@@ -130,6 +132,7 @@ class _BareExceptCollector(ast.NodeVisitor):
         self.issues: list[dict[str, Any]] = []
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:  # noqa: N802
+        """Flag bare except handlers that catch everything."""
         if node.type is None:
             self.issues.append({
                 "line": node.lineno,
@@ -148,6 +151,7 @@ class _MutableDefaultCollector(ast.NodeVisitor):
         self.issues: list[dict[str, Any]] = []
 
     def _check_defaults(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        """Inspect default argument values for mutable literals."""
         for default in node.args.defaults + node.args.kw_defaults:
             if default is not None and _is_mutable_default(default):
                 self.issues.append({
@@ -160,10 +164,12 @@ class _MutableDefaultCollector(ast.NodeVisitor):
                 })
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+        """Visit a function definition node."""
         self._check_defaults(node)
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:  # noqa: N802
+        """Visit an async function definition node."""
         self._check_defaults(node)
         self.generic_visit(node)
 
@@ -226,9 +232,26 @@ def analyse_code(source: str) -> dict[str, Any]:
     # 3. Unused variables ────────────────────────────────────────────
     collector = _NameCollector()
     collector.visit(tree)
+
+    # FIX 2: Collect all function argument names so they are not
+    #         flagged as unused variables.
+    arg_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            arg_names.update(a.arg for a in node.args.args)
+            arg_names.update(a.arg for a in node.args.posonlyargs)
+            arg_names.update(a.arg for a in node.args.kwonlyargs)
+            if node.args.vararg:
+                arg_names.add(node.args.vararg.arg)
+            if node.args.kwarg:
+                arg_names.add(node.args.kwarg.arg)
+
     # Exclude names starting with '_' (conventional "unused" marker)
+    # and function arguments
     for name, line in collector.stored.items():
-        if name not in collector.loaded and not name.startswith("_"):
+        if (name not in collector.loaded
+                and not name.startswith("_")
+                and name not in arg_names):
             findings["unused_variables"].append({"name": name, "line": line})
 
     # 4. Missing return statements ───────────────────────────────────
