@@ -13,7 +13,7 @@ python-dotenv>=1.0.0,<2.0
 # ── Rate limiting ───────────────────────────────────────────────
 slowapi>=0.1.9,<1.0
 
-# ── OpenAI ───────────────────────────────────────────────────────
+# ── LLM (Ollama via OpenAI-compatible API — free, local) ────────
 openai>=1.12.0,<2.0
 tiktoken>=0.6.0,<1.0
 tenacity>=8.2.0,<10.0

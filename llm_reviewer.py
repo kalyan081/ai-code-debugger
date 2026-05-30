@@ -1,18 +1,19 @@
 """
-llm_reviewer.py — GPT-4o Code Review Pipeline
+llm_reviewer.py — Ollama-Powered Code Review Pipeline
 
 Takes raw Python source and AST findings (from ast_analyzer) and runs a
-two-stage prompt pipeline through OpenAI's GPT-4o model:
+two-stage prompt pipeline through a local Ollama model (e.g. codellama):
 
   Stage 1 — Chain-of-Thought analysis of each issue
   Stage 2 — Structured JSON output with severity-ranked comments
 
 Features:
+  • Runs 100% locally via Ollama — no API keys, no cost
   • Automatic token-aware chunking at function boundaries (>4 000 tokens)
   • Retry logic via tenacity (max 3 attempts, exponential backoff)
   • Clean JSON array output ready for the FastAPI layer
 
-Requires: openai>=1.0, tenacity, tiktoken
+Requires: openai>=1.0, tenacity, tiktoken, Ollama running locally
 """
 
 from __future__ import annotations
@@ -37,22 +38,21 @@ logger = logging.getLogger(__name__)
 
 # ── configuration ────────────────────────────────────────────────────
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+MODEL = os.getenv("OLLAMA_MODEL", "codellama")
 MAX_CHUNK_TOKENS = int(os.getenv("MAX_CHUNK_TOKENS", "4000"))
 
 _client: openai.OpenAI | None = None
 
 
 def _get_client() -> openai.OpenAI:
-    """Lazy-initialise and return the OpenAI client."""
+    """Lazy-initialise and return the OpenAI-compatible client pointing to Ollama."""
     global _client
     if _client is None:
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            raise EnvironmentError(
-                "OPENAI_API_KEY is not set. Export it or add it to .env."
-            )
-        _client = openai.OpenAI(api_key=api_key)
+        _client = openai.OpenAI(
+            base_url=OLLAMA_BASE_URL,
+            api_key="ollama",  # Ollama doesn't need a real key
+        )
     return _client
 
 
@@ -143,18 +143,18 @@ def _build_stage1_user(code: str, findings: dict[str, Any]) -> str:
     )
 
 
-# ── OpenAI call with retry ──────────────────────────────────────────
+# ── Ollama call with retry ──────────────────────────────────────────
 
 @retry(
     retry=retry_if_exception_type(
-        (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError)
+        (openai.APITimeoutError, openai.APIConnectionError)
     ),
     wait=wait_exponential(multiplier=1, min=2, max=30),
     stop=stop_after_attempt(3),
     reraise=True,
 )
 def _chat(system: str, user: str) -> str:
-    """Send a chat-completion request and return the assistant content."""
+    """Send a chat-completion request to Ollama and return the assistant content."""
     client = _get_client()
     response = client.chat.completions.create(
         model=MODEL,
@@ -166,7 +166,7 @@ def _chat(system: str, user: str) -> str:
     )
     content = response.choices[0].message.content
     if content is None:
-        raise ValueError("Empty response from OpenAI API.")
+        raise ValueError("Empty response from Ollama.")
     return content.strip()
 
 
@@ -216,7 +216,7 @@ def review_code(
     ast_findings: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """
-    Run the two-stage GPT-4o review pipeline.
+    Run the two-stage Ollama review pipeline.
 
     Parameters
     ----------

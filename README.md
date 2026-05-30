@@ -1,7 +1,8 @@
 # 🐛 AI-Powered Code Debugging Assistant
 
-> **GPT-4o × AST analysis** — submit Python code and receive
+> **Ollama (local LLM) × AST analysis** — submit Python code and receive
 > severity-ranked review findings with explanations and fix suggestions.
+> **100% free, runs locally, no API keys needed.**
 
 ---
 
@@ -27,7 +28,7 @@
 │              FastAPI  Backend  (port 8000)                    │   │
 │                                                              │   │
 │   POST /review ──► ast_analyzer.py ──► llm_reviewer.py       │   │
-│                     (stdlib ast)        (GPT-4o pipeline)     │   │
+│                     (stdlib ast)        (Ollama pipeline)     │   │
 │                                                              │   │
 │   GET  /health     POST /token (dev convenience)             │   │
 │                                                              │   │
@@ -36,8 +37,9 @@
            │                                                       │
            ▼                                                       │
 ┌──────────────────────┐                                           │
-│   OpenAI  API        │                                           │
-│   (GPT-4o)           │                                           │
+│   Ollama (local)     │                                           │
+│   (codellama)        │                                           │
+│   FREE — no API key  │                                           │
 └──────────────────────┘                                           │
 ```
 
@@ -45,28 +47,38 @@
 
 ## Prerequisites
 
-| Tool | Version |
-|------|---------|
-| Python | ≥ 3.11 |
-| Docker & Docker Compose | ≥ 24.x / ≥ 2.x |
-| Node.js (for VS Code ext) | ≥ 18 |
-| OpenAI API key | [platform.openai.com](https://platform.openai.com) |
+| Tool | Version | Notes |
+|------|---------|-------|
+| Python | ≥ 3.11 | |
+| Ollama | latest | [ollama.com/download](https://ollama.com/download) — **free** |
+| Docker & Docker Compose | ≥ 24.x / ≥ 2.x | Optional |
+| Node.js (for VS Code ext) | ≥ 18 | Optional |
 
 ---
 
 ## Quick Start
 
-### 1 — Clone and configure
+### 1 — Install Ollama (one-time setup)
+
+Download and install from [ollama.com/download](https://ollama.com/download), then pull a model:
 
 ```bash
-git clone https://github.com/your-org/ai-code-debugger.git
+ollama pull codellama
+```
+
+> 💡 This downloads the CodeLlama model (~4GB). It's free and runs entirely on your machine.
+
+### 2 — Clone and configure
+
+```bash
+git clone https://github.com/kalyan081/ai-code-debugger.git
 cd ai-code-debugger
 
 cp .env.example .env
-# Edit .env → set OPENAI_API_KEY and JWT_SECRET
+# No API keys needed! Just make sure Ollama is running.
 ```
 
-### 2 — Run with Docker Compose
+### 3 — Run with Docker Compose
 
 ```bash
 docker-compose up --build
@@ -78,7 +90,7 @@ docker-compose up --build
 | **API docs** | http://localhost:8000/docs |
 | **Streamlit UI** | http://localhost:8501 |
 
-### 3 — Generate a test JWT
+### 4 — Generate a test JWT
 
 ```bash
 curl -s -X POST http://localhost:8000/token \
@@ -94,6 +106,9 @@ or VS Code settings.
 ## Run Locally (without Docker)
 
 ```bash
+# Make sure Ollama is running (it starts automatically after install)
+ollama serve   # if not already running
+
 # Create a virtual environment
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
@@ -175,7 +190,7 @@ packaging as a `.vsix`.
 ```
 ai-code-debugger/
 ├── ast_analyzer.py          # AST-based static analysis (stdlib only)
-├── llm_reviewer.py          # Two-stage GPT-4o review pipeline
+├── llm_reviewer.py          # Two-stage Ollama review pipeline (free, local)
 ├── main.py                  # FastAPI backend (JWT, rate limiting, CORS)
 ├── app.py                   # Streamlit frontend
 ├── requirements.txt         # Python dependencies
@@ -192,6 +207,18 @@ ai-code-debugger/
     ├── .vscodeignore
     └── README.md
 ```
+
+---
+
+## Why Ollama?
+
+| | OpenAI API | Ollama (this project) |
+|---|---|---|
+| **Cost** | 💰 Pay per token | ✅ Free forever |
+| **Privacy** | Code sent to cloud | ✅ 100% local |
+| **API Key** | Required | ✅ Not needed |
+| **Internet** | Required | ✅ Works offline |
+| **Setup** | Sign up + billing | ✅ One install command |
 
 ---
 

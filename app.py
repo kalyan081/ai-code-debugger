@@ -116,7 +116,7 @@ with st.sidebar:
     )
 
     st.divider()
-    st.caption(f"**Model:** GPT-4o")
+    st.caption(f"**Model:** Ollama (codellama)")
     st.caption("**Rate limit:** 10 req / min")
 
     if st.button("🗑️ Clear results"):

@@ -3,7 +3,7 @@ main.py — FastAPI Backend for the AI Code Debugging Assistant
 
 Endpoints
 ---------
-POST /review   Accepts Python code, runs AST analysis + GPT-4o review,
+POST /review   Accepts Python code, runs AST analysis + Ollama (local LLM) review,
                returns structured findings. Requires JWT Bearer token.
 GET  /health   Liveness / readiness probe.
 
@@ -45,7 +45,7 @@ load_dotenv()
 JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "codellama")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -129,7 +129,7 @@ class ReviewResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str = "ok"
-    model: str = OPENAI_MODEL
+    model: str = OLLAMA_MODEL
     timestamp: str = ""
 
 
@@ -151,7 +151,7 @@ async def health_check() -> HealthResponse:
     """Liveness / readiness probe."""
     return HealthResponse(
         status="ok",
-        model=OPENAI_MODEL,
+        model=OLLAMA_MODEL,
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -180,7 +180,7 @@ async def review_endpoint(
     body: ReviewRequest,
 ) -> ReviewResponse:
     """
-    Analyse submitted Python code via AST + GPT-4o and return findings.
+    Analyse submitted Python code via AST + Ollama (local LLM) and return findings.
     Requires a valid JWT Bearer token.
     """
     logger.info("Review requested for '%s' (%d chars).", body.filename, len(body.code))
