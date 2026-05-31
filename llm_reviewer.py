@@ -24,7 +24,7 @@ import os
 import re
 from typing import Any
 
-import ollama
+import ollama  # type: ignore[import-not-found]
 from tenacity import (
     retry,
     retry_if_exception_type,
